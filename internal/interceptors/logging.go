@@ -25,6 +25,7 @@ func NewLogging(logger *slog.Logger) *Logging {
 	return &Logging{logger: logger}
 }
 
+// WrapUnary logs the procedure, duration, and code of each unary RPC.
 func (l *Logging) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 		start := time.Now()
@@ -40,6 +41,8 @@ func (l *Logging) WrapStreamingClient(next connect.StreamingClientFunc) connect.
 	return next
 }
 
+// WrapStreamingHandler logs the procedure, duration, and code of each
+// streaming RPC (server-, client-, or bidi-streaming).
 func (l *Logging) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
 	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
 		start := time.Now()

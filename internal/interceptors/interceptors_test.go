@@ -89,7 +89,7 @@ func TestRecovery_StreamingHandlerPanicBecomesCodeInternal(t *testing.T) {
 func TestRecovery_StreamingClientIsPassthrough(t *testing.T) {
 	r := NewRecovery(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	called := false
-	next := func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
+	next := func(_ context.Context, _ connect.Spec) connect.StreamingClientConn {
 		called = true
 		return nil
 	}
