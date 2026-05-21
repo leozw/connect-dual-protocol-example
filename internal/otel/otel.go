@@ -33,70 +33,81 @@ type ShutdownFunc func(context.Context) error
 // closure allocation per call.
 func noopShutdown(context.Context) error { return nil }
 
-// Setup configures the global OTel providers if `endpoint` is non-empty.
+// Setup configures the global OTel providers.
+//
+// Two things are ALWAYS configured, regardless of `endpoint`:
+//
+//   - The W3C TraceContext + Baggage propagator (so traceparent headers
+//     are extracted by otelconnect).
+//   - A real SDK TracerProvider (so spans have valid SpanContexts and the
+//     trace_id propagates into structured logs). When `endpoint` is empty
+//     the tracer simply has no batcher — spans are created and discarded
+//     after End(), with no exporter buffer to grow.
+//
+// The MeterProvider is only installed when `endpoint` is set: metrics
+// without an exporter just accumulate dropped data and offer little value.
 //
 //   - endpoint: OTLP/gRPC collector address (e.g. "otel-collector:4317").
-//     An empty string leaves OTel as no-op and returns a no-op shutdown.
+//     An empty string keeps tracing on (no export) and metrics off.
 //   - serviceName: populates the resource attribute service.name.
 //
 // Returns a ShutdownFunc you should defer in main, plus any setup error.
 func Setup(ctx context.Context, endpoint, serviceName string) (ShutdownFunc, error) {
-	if endpoint == "" {
-		// No collector configured — leave the SDK at its default no-op state.
-		// This makes `go run ./cmd/server` usable without spinning up a stack.
-		return noopShutdown, nil
-	}
-
-	res, err := resource.Merge(resource.Default(), resource.NewWithAttributes(
-		semconv.SchemaURL,
-		semconv.ServiceName(serviceName),
-	))
-	if err != nil {
-		return nil, fmt.Errorf("build otel resource: %w", err)
-	}
-
-	// --- Traces ----------------------------------------------------------
-	traceExporter, err := otlptracegrpc.New(ctx,
-		otlptracegrpc.WithEndpoint(endpoint),
-		otlptracegrpc.WithInsecure(), // dev/local — flip to WithTLSCredentials in prod
-	)
-	if err != nil {
-		return nil, fmt.Errorf("build otlp trace exporter: %w", err)
-	}
-	tracerProvider := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(traceExporter),
-		sdktrace.WithResource(res),
-	)
-	otel.SetTracerProvider(tracerProvider)
-
-	// --- Metrics ---------------------------------------------------------
-	metricExporter, err := otlpmetricgrpc.New(ctx,
-		otlpmetricgrpc.WithEndpoint(endpoint),
-		otlpmetricgrpc.WithInsecure(),
-	)
-	if err != nil {
-		// Don't leak the trace exporter if metric setup fails.
-		_ = tracerProvider.Shutdown(ctx)
-		return nil, fmt.Errorf("build otlp metric exporter: %w", err)
-	}
-	meterProvider := sdkmetric.NewMeterProvider(
-		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExporter)),
-		sdkmetric.WithResource(res),
-	)
-	otel.SetMeterProvider(meterProvider)
-
-	// --- Propagators -----------------------------------------------------
-	// W3C trace-context lets us join with traces from upstream Connect
-	// clients; baggage carries cross-cutting key/value pairs (tenant id, etc.).
+	// Propagator first — independent of exporters, needed for incoming
+	// traceparent extraction.
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
 		propagation.TraceContext{},
 		propagation.Baggage{},
 	))
 
+	// Plain resource with just service.name. We don't merge with
+	// resource.Default() because the SDK's default uses a different
+	// semconv schema URL and the merge would fail. A production setup
+	// typically adds host.name, k8s.* and friends here — kept minimal
+	// for didactic clarity.
+	res := resource.NewWithAttributes(
+		semconv.SchemaURL,
+		semconv.ServiceName(serviceName),
+	)
+
+	// --- Traces (always on) ----------------------------------------------
+	traceOpts := []sdktrace.TracerProviderOption{sdktrace.WithResource(res)}
+	if endpoint != "" {
+		traceExporter, err := otlptracegrpc.New(ctx,
+			otlptracegrpc.WithEndpoint(endpoint),
+			otlptracegrpc.WithInsecure(), // dev/local — flip to WithTLSCredentials in prod
+		)
+		if err != nil {
+			return nil, fmt.Errorf("build otlp trace exporter: %w", err)
+		}
+		traceOpts = append(traceOpts, sdktrace.WithBatcher(traceExporter))
+	}
+	tracerProvider := sdktrace.NewTracerProvider(traceOpts...)
+	otel.SetTracerProvider(tracerProvider)
+
+	// --- Metrics (only with endpoint) ------------------------------------
+	var meterShutdown ShutdownFunc = noopShutdown
+	if endpoint != "" {
+		metricExporter, err := otlpmetricgrpc.New(ctx,
+			otlpmetricgrpc.WithEndpoint(endpoint),
+			otlpmetricgrpc.WithInsecure(),
+		)
+		if err != nil {
+			_ = tracerProvider.Shutdown(ctx)
+			return nil, fmt.Errorf("build otlp metric exporter: %w", err)
+		}
+		meterProvider := sdkmetric.NewMeterProvider(
+			sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExporter)),
+			sdkmetric.WithResource(res),
+		)
+		otel.SetMeterProvider(meterProvider)
+		meterShutdown = meterProvider.Shutdown
+	}
+
 	return func(ctx context.Context) error {
 		return errors.Join(
 			tracerProvider.Shutdown(ctx),
-			meterProvider.Shutdown(ctx),
+			meterShutdown(ctx),
 		)
 	}, nil
 }

@@ -143,7 +143,7 @@ func main() {
 //	    └─ authn middleware                                (HTTP-level auth)
 //	        └─ protected mux                               (path routing)
 //	            └─ Connect handler + reflection + gRPC health
-//	                + connect.WithInterceptors(recovery → logging → otelconnect → validate)
+//	                + connect.WithInterceptors(recovery → otelconnect → logging → validate)
 //	                    └─ greeter.Service                 (business logic)
 //
 // The split exists because Kubernetes / load-balancer probes cannot inject
@@ -151,14 +151,27 @@ func main() {
 func newHandler(cfg config, logger *slog.Logger) (http.Handler, error) {
 	// Build the Connect interceptor chain — outermost first. otelconnect's
 	// constructor returns (*Interceptor, error); the others are plain values.
-	otelInt, err := otelconnect.NewInterceptor()
+	//
+	// WithTrustRemote tells otelconnect to honour the W3C `traceparent`
+	// header on incoming requests, threading the upstream trace_id into the
+	// server's span. By default otelconnect ignores remote trace context —
+	// the safe choice for internet-facing services where untrusted callers
+	// could spoof trace IDs. Trust it here because authn gates the surface
+	// and the goal of this repo is to demonstrate end-to-end propagation.
+	otelInt, err := otelconnect.NewInterceptor(otelconnect.WithTrustRemote())
 	if err != nil {
 		return nil, fmt.Errorf("build otelconnect interceptor: %w", err)
 	}
+	// Order is outermost first:
+	//   recovery → otelconnect → logging → validate → handler
+	// otelconnect runs OUTSIDE logging so that logging.log() observes the
+	// span otelconnect created on the context — that's what surfaces the
+	// W3C trace_id in structured logs. The cost (logging duration excludes
+	// otelconnect's setup ~microseconds) is negligible.
 	chain := connect.WithInterceptors(
 		interceptors.NewRecovery(logger),
-		interceptors.NewLogging(logger),
 		otelInt,
+		interceptors.NewLogging(logger),
 		validate.NewInterceptor(),
 	)
 

@@ -22,7 +22,7 @@ Two more interceptors come from libraries (no file in this directory):
 The chain order on the server is:
 
 ```
-recovery → logging → otelconnect → validate → handler
+recovery → otelconnect → logging → validate → handler
 ```
 
 Outermost first. Rationale:
@@ -30,13 +30,17 @@ Outermost first. Rationale:
 - **`recovery` outermost** so it catches panics from every other
   interceptor, not just the handler. If `logging` panicked (it should not),
   we still want a Connect error back, not a dropped connection.
-- **`logging` next** so the latency it records includes time spent in
-  `otelconnect` and `validate`. That is the user-perceived RPC duration.
-- **`otelconnect`** before `validate` so the span exists when validation
-  fails — you can still see the failed RPC in Tempo, with the failure
-  reason on the span attributes.
+- **`otelconnect` before `logging`** so that `logging` observes the span
+  that `otelconnect` placed on the context, and can stamp the W3C
+  `trace_id` onto each log line. A Connect interceptor's `next` is called
+  with the same ctx it received — outer wrappers never see ctx mutations
+  made by inner wrappers, so `logging` MUST sit inside `otelconnect` to
+  see its span. The cost (logging duration excludes the few microseconds
+  of `otelconnect` setup) is negligible.
 - **`validate` innermost** so the handler can trust its inputs. Any field
   the handler reads has already been bounds-checked by protovalidate's CEL.
+  And because `validate` runs inside `otelconnect`, validation failures
+  appear on the span attributes — you can find them in Tempo by trace_id.
 
 ## 2. HTTP middleware (runs *outside* Connect)
 
@@ -61,8 +65,8 @@ HTTP request
                   └─ NewGreeterServiceHandler(svc,
                        connect.WithInterceptors(
                          recovery,                 (outermost RPC interceptor)
-                         logging,
-                         otelconnect,
+                         otelconnect,              (creates the span)
+                         logging,                  (observes the span — sees trace_id)
                          validate,                 (innermost — closest to handler)
                        ))
                        └─ svc.Greet/Stream/Batch/Chat  (your business logic)
