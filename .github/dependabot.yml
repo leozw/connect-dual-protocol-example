@@ -1,0 +1,46 @@
+# Dependabot config — 2026 style.
+#
+# Groups minor + patch bumps into a single PR per ecosystem so the review
+# queue stays small. Major bumps come one-PR-each so they get scrutiny.
+#
+# Reference: https://docs.github.com/en/code-security/dependabot
+version: 2
+
+updates:
+  # Go module dependencies (go.mod / go.sum).
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      go-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    commit-message:
+      prefix: "build(deps)"
+      include: scope
+
+  # GitHub Actions in .github/workflows/*.yaml.
+  # Dependabot updates SHA-pinned versions correctly — it records the new
+  # SHA + tag in the PR comment so the pin stays intact.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    commit-message:
+      prefix: "ci(deps)"
+      include: scope
