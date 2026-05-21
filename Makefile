@@ -33,8 +33,14 @@ lint: ## Lint Go (golangci-lint), proto (buf lint), and check API compatibility.
 	buf lint
 	buf breaking --against '.git#branch=main'
 
-test: ## Run all tests with race detector and coverage.
-	go test -race -cover ./...
+test: ## Run all tests with race detector and aggregate cross-package coverage.
+	# -coverpkg lets the integration tests in cmd/server count toward the
+	# coverage of internal/greeter (which they exercise via streaming).
+	# We exclude ./gen/... — generated code isn't ours to measure.
+	go test -race -coverpkg=./cmd/...,./internal/... -coverprofile=coverage.out ./...
+	@echo
+	@echo "Aggregate coverage (hand-written packages only):"
+	@go tool cover -func=coverage.out | tail -1
 
 run-server: ## Start the example server on :8080.
 	go run ./cmd/server
