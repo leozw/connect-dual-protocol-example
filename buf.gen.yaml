@@ -1,0 +1,51 @@
+# Buf code-generation config — v2 schema
+# (https://buf.build/docs/configuration/v2/buf-gen-yaml).
+#
+# This file drives `buf generate`. It runs two local plugins (installed via
+# `make tools`) that emit Go code under ./gen/go.
+version: v2
+
+# Wipe the entire `out` directory before each run. Without this, renamed or
+# deleted messages leave orphan .go files behind that compile but no longer
+# match the schema — a classic source of silent drift.
+clean: true
+
+# Managed mode lets us control file-level proto options (like `go_package`)
+# from this config instead of stamping them into every .proto file. That
+# keeps the .proto language-neutral.
+managed:
+  enabled: true
+
+  override:
+    # All generated Go files land under our `gen/go` tree. For each .proto,
+    # managed mode computes `go_package = <prefix>/<proto-package-as-path>`,
+    # so `elven.example.v1` becomes
+    # github.com/elven-works/connect-dual-protocol-example/gen/go/elven/example/v1.
+    - file_option: go_package_prefix
+      value: github.com/elven-works/connect-dual-protocol-example/gen/go
+
+  disable:
+    # Do NOT rewrite the `go_package` of protovalidate's own .proto files.
+    # Those imports MUST resolve to the real published module
+    # buf.build/go/protovalidate at compile time — if managed mode rewrites
+    # them under our gen/go prefix, the import will dangle.
+    - file_option: go_package
+      module: buf.build/bufbuild/protovalidate
+
+plugins:
+  # protoc-gen-go — produces the message types (.pb.go). Pinned via `make tools`.
+  - local: protoc-gen-go
+    out: gen/go
+    opt:
+      # `paths=source_relative` puts each .go file next to where the .proto
+      # was (relative to `out`), instead of deriving the path from go_package.
+      # Without this, the layout would double-nest under gen/go.
+      - paths=source_relative
+
+  # protoc-gen-connect-go — produces the Connect service interfaces and
+  # client/handler constructors (.connect.go). Default package suffix is
+  # `connect`, so package `elven.example.v1` yields Go package `examplev1connect`.
+  - local: protoc-gen-connect-go
+    out: gen/go
+    opt:
+      - paths=source_relative

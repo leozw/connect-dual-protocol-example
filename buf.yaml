@@ -1,0 +1,35 @@
+# Buf workspace config — v2 schema (https://buf.build/docs/configuration/v2/buf-yaml).
+#
+# WHY v2: managed mode, multi-module workspaces, and a single deps list at the
+# workspace root all land in v2. We use a single module here, but the v2 shape
+# is the right starting point for any service that grows into multiple protos.
+version: v2
+
+# A single proto module rooted at ./proto.
+#
+# IMPORTANT: import paths inside .proto files are resolved relative to this
+# `path`, NOT including it. So `proto/elven/example/v1/greeter.proto` becomes
+# the import `elven/example/v1/greeter.proto`. The proto package
+# `elven.example.v1` therefore matches the directory layout — required by the
+# STANDARD lint rule PACKAGE_DIRECTORY_MATCH.
+modules:
+  - path: proto
+
+# BSR dependencies. `buf.build/bufbuild/protovalidate` provides the
+# `buf/validate/validate.proto` file we import for validation annotations.
+# `buf dep update` resolves this to a digest in buf.lock.
+deps:
+  - buf.build/bufbuild/protovalidate
+
+# STANDARD is Buf's recommended lint preset — covers naming, package layout,
+# and the *_STANDARD_NAME + RPC_REQUEST_RESPONSE_UNIQUE rules that force
+# each RPC to own its request/response types.
+lint:
+  use:
+    - STANDARD
+
+# FILE-level breaking-change detection: any wire-incompatible edit to a .proto
+# file fails the check. This is the right default for shipped APIs.
+breaking:
+  use:
+    - FILE
