@@ -1,0 +1,121 @@
+syntax = "proto3";
+
+// Package versioning lives at the leaf. STANDARD lint enforces
+// PACKAGE_VERSION_SUFFIX — the package MUST end in `v1`, `v1alpha`, etc.
+// PACKAGE_DIRECTORY_MATCH separately enforces that this file sits at
+// `elven/example/v1/` inside the buf module root (`proto/`).
+package elven.example.v1;
+
+// protovalidate annotations live in this BSR module — declared as a `deps`
+// entry in buf.yaml and locked into buf.lock. The Go code generator never
+// sees the annotations themselves; the runtime protovalidate library reads
+// them off message reflection and compiles each one into a CEL expression
+// at validator construction time.
+import "buf/validate/validate.proto";
+
+// Standard well-known type for monotonic, timezone-aware timestamps.
+import "google/protobuf/timestamp.proto";
+
+// GreeterService is intentionally a single service that covers the four
+// connect-go RPC kinds. Read this file top-to-bottom as a tour of Connect's
+// streaming model.
+service GreeterService {
+
+  // ---- Unary -------------------------------------------------------------
+  // One request in, one response out. The bread-and-butter RPC shape; works
+  // identically on HTTP/1.1 and HTTP/2 because Connect framing is just an
+  // HTTP body. Curl-friendly: any HTTP client can hit this with a JSON body
+  // and no special transport setup.
+  rpc Greet(GreetRequest) returns (GreetResponse);
+
+  // ---- Server-streaming --------------------------------------------------
+  // One request in, many responses out. The server holds the stream open
+  // and writes N messages back. Behaviour on the wire varies by protocol:
+  // gRPC frames over HTTP/2, chunked transfer-encoding over HTTP/1.1 for
+  // Connect, etc. The Go handler signature uses *connect.ServerStream[T].
+  rpc GreetStream(GreetStreamRequest) returns (stream GreetStreamResponse);
+
+  // ---- Client-streaming --------------------------------------------------
+  // Many requests in, one response out. The client sends N messages then
+  // half-closes the stream; the server emits a single summary response.
+  // Useful for batch ingestion patterns (upload, then ack).
+  rpc GreetBatch(stream GreetBatchRequest) returns (GreetBatchResponse);
+
+  // ---- Bidirectional streaming -------------------------------------------
+  // Many in, many out, interleaved. Both sides Send() and Receive()
+  // independently. Requires HTTP/2 in practice — gRPC won't work otherwise,
+  // and Connect-over-HTTP/1.1's polling fallback for bidi is rarely what
+  // you want. In this repo, H2C makes it work locally without TLS.
+  rpc GreetChat(stream GreetChatRequest) returns (stream GreetChatResponse);
+}
+
+// ============================================================================
+// Why each RPC has its own request and response message:
+//
+// STANDARD lint enforces RPC_REQUEST_RESPONSE_UNIQUE plus
+// RPC_REQUEST_STANDARD_NAME and RPC_RESPONSE_STANDARD_NAME. Every RPC owns
+// its types, named `<Rpc>Request` and `<Rpc>Response`. This is a real best
+// practice: it lets you evolve one RPC's contract (add a field, deprecate
+// a value) without rippling into the others. The cost is boilerplate; for
+// a hand-written, versioned API that cost is the right trade.
+// ============================================================================
+
+// --- Greet (unary) ----------------------------------------------------------
+
+message GreetRequest {
+  // Required, bounded — protovalidate rejects empty or oversized names
+  // before the handler runs. The CEL compiled from this annotation is
+  // roughly: `this.name.size() >= 1 && this.name.size() <= 100`.
+  string name = 1 [(buf.validate.field).string = {min_len: 1, max_len: 100}];
+
+  // BCP-47-ish: a two-letter language code with an optional region tag
+  // (e.g. "pt", "pt-BR", "en-US"). The regex runs server-side via
+  // protovalidate — no client-side sanity-checking required.
+  string language = 2 [(buf.validate.field).string.pattern = "^[a-z]{2}(-[A-Z]{2})?$"];
+}
+
+message GreetResponse {
+  string greeting = 1;
+  google.protobuf.Timestamp generated_at = 2;
+}
+
+// --- GreetStream (server-streaming) ----------------------------------------
+
+message GreetStreamRequest {
+  string name = 1 [(buf.validate.field).string = {min_len: 1, max_len: 100}];
+  string language = 2 [(buf.validate.field).string.pattern = "^[a-z]{2}(-[A-Z]{2})?$"];
+
+  // Bounded count: 1..10. Hard cap prevents an accidental "Send me a million
+  // greetings" if a client passes a wild integer. protovalidate maps the
+  // failure to connect.CodeInvalidArgument with a descriptive message.
+  uint32 count = 3 [(buf.validate.field).uint32 = {gte: 1, lte: 10}];
+}
+
+message GreetStreamResponse {
+  string greeting = 1;
+  google.protobuf.Timestamp generated_at = 2;
+}
+
+// --- GreetBatch (client-streaming) -----------------------------------------
+
+message GreetBatchRequest {
+  string name = 1 [(buf.validate.field).string = {min_len: 1, max_len: 100}];
+  string language = 2 [(buf.validate.field).string.pattern = "^[a-z]{2}(-[A-Z]{2})?$"];
+}
+
+message GreetBatchResponse {
+  uint32 count = 1;
+  repeated string greetings = 2;
+}
+
+// --- GreetChat (bidi-streaming) --------------------------------------------
+
+message GreetChatRequest {
+  string name = 1 [(buf.validate.field).string = {min_len: 1, max_len: 100}];
+  string language = 2 [(buf.validate.field).string.pattern = "^[a-z]{2}(-[A-Z]{2})?$"];
+}
+
+message GreetChatResponse {
+  string greeting = 1;
+  google.protobuf.Timestamp generated_at = 2;
+}
