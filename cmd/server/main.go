@@ -135,16 +135,22 @@ func main() {
 // integration test calls this same function to build a handler against an
 // httptest.Server, so changes here are exercised end-to-end automatically.
 //
-// Order (top of the call stack down):
+// Structure (top of the dispatch tree down):
 //
-//	authn middleware            (HTTP-level — rejects before deserialisation)
-//	  └─ http.ServeMux           (path dispatch)
-//	      └─ Connect handler with WithInterceptors(recovery, logging, otel, validate)
-//	          └─ greeter.Service (business logic)
+//	top mux                                                (path routing)
+//	├─ /healthz, /readyz                                   (PUBLIC — probes do not carry auth)
+//	└─ /                                                   (everything else)
+//	    └─ authn middleware                                (HTTP-level auth)
+//	        └─ protected mux                               (path routing)
+//	            └─ Connect handler + reflection + gRPC health
+//	                + connect.WithInterceptors(recovery → logging → otelconnect → validate)
+//	                    └─ greeter.Service                 (business logic)
+//
+// The split exists because Kubernetes / load-balancer probes cannot inject
+// bearer tokens — gating /healthz behind authn would break them.
 func newHandler(cfg config, logger *slog.Logger) (http.Handler, error) {
-	// Build the Connect interceptor chain — outermost first.
-	// otelconnect's constructor returns (*Interceptor, error); the other
-	// three are simple values.
+	// Build the Connect interceptor chain — outermost first. otelconnect's
+	// constructor returns (*Interceptor, error); the others are plain values.
 	otelInt, err := otelconnect.NewInterceptor()
 	if err != nil {
 		return nil, fmt.Errorf("build otelconnect interceptor: %w", err)
@@ -156,29 +162,32 @@ func newHandler(cfg config, logger *slog.Logger) (http.Handler, error) {
 		validate.NewInterceptor(),
 	)
 
-	mux := http.NewServeMux()
+	// --- Protected mux: requires auth ----------------------------------
+	protected := http.NewServeMux()
 
 	// The generated handler serves Connect, gRPC, and gRPC-Web on the same
-	// path. The protocol is selected at request time from the Content-Type
+	// path. Protocol is selected at request time from the Content-Type
 	// header — Connect handlers don't need three separate registrations.
 	svc := greeter.New()
-	mux.Handle(examplev1connect.NewGreeterServiceHandler(svc, chain))
+	protected.Handle(examplev1connect.NewGreeterServiceHandler(svc, chain))
 
 	// gRPC server reflection — both v1 and v1alpha. Older grpcurl, Postman,
 	// and BloomRPC versions still ask for v1alpha by default.
 	reflector := grpcreflect.NewStaticReflector(examplev1connect.GreeterServiceName)
-	mux.Handle(grpcreflect.NewHandlerV1(reflector))
-	mux.Handle(grpcreflect.NewHandlerV1Alpha(reflector))
+	protected.Handle(grpcreflect.NewHandlerV1(reflector))
+	protected.Handle(grpcreflect.NewHandlerV1Alpha(reflector))
 
-	// gRPC health-check protocol — grpc-health-probe + k8s gRPC probes hit this.
+	// gRPC health-check protocol — grpc-health-probe and k8s gRPC probes
+	// hit this. Tools can be configured to send auth headers; the simple
+	// HTTP probes below are the unauthenticated path.
 	checker := grpchealth.NewStaticChecker(examplev1connect.GreeterServiceName)
-	mux.Handle(grpchealth.NewHandler(checker))
+	protected.Handle(grpchealth.NewHandler(checker))
 
-	// Plain HTTP probes for L7 load balancers that don't speak gRPC health.
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	// --- Top mux: dispatches probes (public) vs everything else (auth) -
+	top := http.NewServeMux()
+	top.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	top.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	top.Handle("/", interceptors.NewAuthMiddleware(cfg.authToken).Wrap(protected))
 
-	// authn middleware wraps the WHOLE mux — runs before Connect ever
-	// deserialises a request body. See internal/interceptors/README.md.
-	return interceptors.NewAuthMiddleware(cfg.authToken).Wrap(mux), nil
+	return top, nil
 }

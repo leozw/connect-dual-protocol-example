@@ -53,17 +53,32 @@ in `main`, running before Connect parses the request body. Two consequences:
 
 ```
 HTTP request
-  └─ authn.Middleware                              (transport-level auth)
-       └─ http.ServeMux                            (dispatch by path)
-            └─ NewGreeterServiceHandler(svc,
-                 connect.WithInterceptors(
-                   recovery,                       (outermost RPC interceptor)
-                   logging,
-                   otelconnect,
-                   validate,                       (innermost — closest to handler)
-                 ))
-                 └─ svc.Greet/Stream/Batch/Chat    (your business logic)
+  └─ top mux                                       (path routing)
+      ├─ /healthz, /readyz                         (PUBLIC — k8s/LB probes carry no auth)
+      └─ /                                         (everything else)
+          └─ authn.Middleware                      (transport-level auth)
+              └─ protected mux                     (path routing inside the auth boundary)
+                  └─ NewGreeterServiceHandler(svc,
+                       connect.WithInterceptors(
+                         recovery,                 (outermost RPC interceptor)
+                         logging,
+                         otelconnect,
+                         validate,                 (innermost — closest to handler)
+                       ))
+                       └─ svc.Greet/Stream/Batch/Chat  (your business logic)
 ```
+
+Two non-obvious design choices in that tree:
+
+- **`/healthz` and `/readyz` sit ABOVE the auth boundary** so Kubernetes
+  liveness/readiness probes (and L7 load-balancer health checks) don't
+  need to carry a bearer token. The gRPC health endpoint and reflection
+  stay INSIDE the auth boundary — tooling that wants them can send the
+  token explicitly.
+- **`authn` is HTTP middleware, not a `connect.Interceptor`.** This is
+  deliberate: authn rejects unauthorised calls before the Connect
+  framework parses the request body. No protobuf deserialisation, no
+  CEL evaluation, no telemetry span — cheap and safe.
 
 If you swap `authn` for an OIDC token validator or for mTLS, only the
 middleware constructor changes. Everything else in this picture stays put.
