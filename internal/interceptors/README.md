@@ -1,0 +1,69 @@
+# Interceptors and middleware — what runs where, and why
+
+This directory holds the wiring that wraps every RPC handler before the
+business logic runs. There are two categories — and the difference between
+them is the most important teaching point of the whole package.
+
+## 1. RPC interceptors (run *inside* the Connect framework)
+
+Defined in `recovery.go` and `logging.go`. Each implements
+`connectrpc.com/connect`'s `Interceptor` interface (`WrapUnary` +
+`WrapStreamingClient` + `WrapStreamingHandler`). The server registers them
+once via `connect.WithInterceptors(...)`; Connect threads each RPC through
+the chain.
+
+Two more interceptors come from libraries (no file in this directory):
+
+- `connectrpc.com/otelconnect.NewInterceptor()` — opens an OTel span per
+  RPC and records connect-status attributes on it.
+- `connectrpc.com/validate.NewInterceptor()` — runs protovalidate on every
+  request, mapping rule failures to `connect.CodeInvalidArgument`.
+
+The chain order on the server is:
+
+```
+recovery → logging → otelconnect → validate → handler
+```
+
+Outermost first. Rationale:
+
+- **`recovery` outermost** so it catches panics from every other
+  interceptor, not just the handler. If `logging` panicked (it should not),
+  we still want a Connect error back, not a dropped connection.
+- **`logging` next** so the latency it records includes time spent in
+  `otelconnect` and `validate`. That is the user-perceived RPC duration.
+- **`otelconnect`** before `validate` so the span exists when validation
+  fails — you can still see the failed RPC in Tempo, with the failure
+  reason on the span attributes.
+- **`validate` innermost** so the handler can trust its inputs. Any field
+  the handler reads has already been bounds-checked by protovalidate's CEL.
+
+## 2. HTTP middleware (runs *outside* Connect)
+
+Defined in `auth.go`. `connectrpc.com/authn` is intentionally HTTP
+middleware, not a `connect.Interceptor`. It wraps the whole `http.Handler`
+in `main`, running before Connect parses the request body. Two consequences:
+
+1. Unauthorised requests are rejected without paying for protobuf
+   deserialisation or protovalidate's CEL evaluation. Cheap and safe.
+2. Spans, logs, and validation never see the bad request — exactly the
+   right behaviour for unauthenticated traffic.
+
+## The full picture
+
+```
+HTTP request
+  └─ authn.Middleware                              (transport-level auth)
+       └─ http.ServeMux                            (dispatch by path)
+            └─ NewGreeterServiceHandler(svc,
+                 connect.WithInterceptors(
+                   recovery,                       (outermost RPC interceptor)
+                   logging,
+                   otelconnect,
+                   validate,                       (innermost — closest to handler)
+                 ))
+                 └─ svc.Greet/Stream/Batch/Chat    (your business logic)
+```
+
+If you swap `authn` for an OIDC token validator or for mTLS, only the
+middleware constructor changes. Everything else in this picture stays put.
