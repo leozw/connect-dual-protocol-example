@@ -1,0 +1,60 @@
+name: ci
+
+# Runs on PRs against any branch and on direct pushes to main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Principle of least privilege. Override per-job only if you genuinely need
+# more (none here do).
+permissions:
+  contents: read
+
+jobs:
+
+  # ---- buf job: proto lint + breaking-change detection -------------------
+  buf:
+    name: buf (lint + breaking)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+
+      - name: Run buf
+        uses: bufbuild/buf-action@fd21066df7214747548607aaa45548ba2b9bc1ff  # v1.4.0
+        with:
+          version: 1.69.0
+          # Compare PR contents against the latest main on origin. On a push
+          # to main, this is a no-op (same ref) and the action passes.
+          breaking_against: 'https://github.com/${{ github.repository }}.git#branch=main'
+
+  # ---- go job: lint + test + build ---------------------------------------
+  go:
+    name: go (lint + test + build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+
+      - name: Set up Go
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c  # v6.4.0
+        with:
+          # Read the exact toolchain from go.mod so CI never drifts from the
+          # version we developed against.
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Verify modules
+        run: go mod verify
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@1e7e51e771db61008b38414a730f564565cf7c20  # v9.2.0
+        with:
+          version: v2.12.2
+
+      - name: Test
+        run: go test -race -coverpkg=./cmd/...,./internal/... -coverprofile=coverage.out ./...
+
+      - name: Build
+        run: go build ./...
