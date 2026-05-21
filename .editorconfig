@@ -1,0 +1,19 @@
+# editorconfig.org — keeps whitespace consistent across editors and IDEs.
+root = true
+
+[*]
+end_of_line = lf
+insert_final_newline = true
+charset = utf-8
+trim_trailing_whitespace = true
+indent_style = tab
+indent_size = 4
+
+# Markup, config, scripts and proto files use 2-space indent (the community norm).
+[*.{yaml,yml,proto,md,json,sh}]
+indent_style = space
+indent_size = 2
+
+# Makefiles MUST use real tabs — Make does not accept spaces for recipe lines.
+[Makefile]
+indent_style = tab

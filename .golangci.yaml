@@ -1,0 +1,38 @@
+# golangci-lint v2 config (https://golangci-lint.run).
+# Schema reference: https://golangci-lint.run/usage/configuration/
+#
+# Philosophy: a small, conservative linter set. Each enabled linter catches
+# real bugs (errcheck, bodyclose, errorlint) or enforces clarity (revive,
+# misspell). We don't enable noisy or stylistic linters — this is a didactic
+# reference project, not a corporate monorepo.
+version: "2"
+
+run:
+  # Plenty of headroom for a small repo; keep CI predictable.
+  timeout: 3m
+
+linters:
+  # "standard" = errcheck + govet + ineffassign + staticcheck + unused.
+  # That set is golangci-lint's recommended baseline.
+  default: standard
+
+  enable:
+    - bodyclose   # forgotten Body.Close on http.Response is a real prod bug
+    - errorlint   # use errors.Is/As, %w in fmt.Errorf
+    - misspell    # catches "recieve" before it ships
+    - revive      # lightweight successor to golint, low-noise rules
+
+  exclusions:
+    # Generated code is exempt — we don't own its style.
+    paths:
+      - gen
+    rules:
+      # Tests legitimately ignore many return values (e.g. fmt.Fprintln to a buffer).
+      - path: _test\.go
+        linters:
+          - errcheck
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

@@ -1,0 +1,21 @@
+# Compiled binaries from `go build` at the repo root or under /bin.
+/server
+/client
+/bin/
+
+# Coverage and profiling artifacts.
+coverage.out
+coverage.html
+*.cover
+*.prof
+
+# OS / editor noise.
+.DS_Store
+.idea/
+.vscode/
+
+# IMPORTANT: gen/ is intentionally NOT ignored.
+# Generated code is committed so that:
+#   1. Consumers can `go install` without running buf/protoc.
+#   2. Code review can see exactly what the generator produced.
+#   3. Diffs make it obvious when a proto change reshapes the wire format.
