@@ -298,10 +298,21 @@ func runChat(ctx context.Context, client examplev1connect.GreeterServiceClient, 
 		}
 		fmt.Printf("[bidi %s] %s\n", time.Now().Format("15:04:05.000"), msg.GetGreeting())
 	}
-	// Half-close request side — server's loop sees io.EOF on its next
-	// Receive and returns nil, which closes the response stream.
+	// Half-close the request side. The server's loop sees io.EOF on its
+	// next Receive and returns nil, which closes the response stream.
 	if err := stream.CloseRequest(); err != nil {
 		return err
 	}
-	return stream.CloseResponse()
+	// Drain remaining responses until the server signals EOF. In lockstep
+	// mode there are usually none — but draining (instead of slamming
+	// CloseResponse) avoids RST_STREAM CANCEL appearing in server logs.
+	for {
+		_, err := stream.Receive()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }

@@ -205,8 +205,16 @@ func TestRPCxProtocolMatrix(t *testing.T) {
 				if err := stream.CloseRequest(); err != nil {
 					t.Fatalf("CloseRequest: %v", err)
 				}
-				if err := stream.CloseResponse(); err != nil {
-					t.Errorf("CloseResponse: %v", err)
+				// Drain remaining responses so the stream closes via EOF
+				// rather than RST_STREAM — keeps server logs clean.
+				for {
+					_, err := stream.Receive()
+					if errors.Is(err, io.EOF) {
+						break
+					}
+					if err != nil {
+						t.Fatalf("drain Receive: %v", err)
+					}
 				}
 			})
 		})
