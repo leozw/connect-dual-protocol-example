@@ -12,8 +12,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/elven-works/connect-dual-protocol-example/gen/go/elven/example/v1"
-	"github.com/elven-works/connect-dual-protocol-example/gen/go/elven/example/v1/examplev1connect"
+	v1 "github.com/leozw/connect-dual-protocol-example/gen/go/elven/example/v1"
+	"github.com/leozw/connect-dual-protocol-example/gen/go/elven/example/v1/examplev1connect"
 )
 
 // Integration tests for cmd/server.

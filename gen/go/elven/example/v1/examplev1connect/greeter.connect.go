@@ -12,7 +12,7 @@ import (
 	connect "connectrpc.com/connect"
 	context "context"
 	errors "errors"
-	v1 "github.com/elven-works/connect-dual-protocol-example/gen/go/elven/example/v1"
+	v1 "github.com/leozw/connect-dual-protocol-example/gen/go/elven/example/v1"
 	http "net/http"
 	strings "strings"
 )

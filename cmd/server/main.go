@@ -25,10 +25,10 @@ import (
 	"connectrpc.com/otelconnect"
 	"connectrpc.com/validate"
 
-	"github.com/elven-works/connect-dual-protocol-example/gen/go/elven/example/v1/examplev1connect"
-	"github.com/elven-works/connect-dual-protocol-example/internal/greeter"
-	"github.com/elven-works/connect-dual-protocol-example/internal/interceptors"
-	otelboot "github.com/elven-works/connect-dual-protocol-example/internal/otel"
+	"github.com/leozw/connect-dual-protocol-example/gen/go/elven/example/v1/examplev1connect"
+	"github.com/leozw/connect-dual-protocol-example/internal/greeter"
+	"github.com/leozw/connect-dual-protocol-example/internal/interceptors"
+	otelboot "github.com/leozw/connect-dual-protocol-example/internal/otel"
 )
 
 // config captures everything main reads from the environment. Keeping it in

@@ -21,8 +21,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	v1 "github.com/elven-works/connect-dual-protocol-example/gen/go/elven/example/v1"
-	"github.com/elven-works/connect-dual-protocol-example/gen/go/elven/example/v1/examplev1connect"
+	v1 "github.com/leozw/connect-dual-protocol-example/gen/go/elven/example/v1"
+	"github.com/leozw/connect-dual-protocol-example/gen/go/elven/example/v1/examplev1connect"
 )
 
 // defaultStreamInterval is how long the server waits between successive

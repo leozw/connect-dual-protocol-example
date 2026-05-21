@@ -497,8 +497,8 @@ const file_elven_example_v1_greeter_proto_rawDesc = "" +
 	"\vGreetStream\x12$.elven.example.v1.GreetStreamRequest\x1a%.elven.example.v1.GreetStreamResponse0\x01\x12Y\n" +
 	"\n" +
 	"GreetBatch\x12#.elven.example.v1.GreetBatchRequest\x1a$.elven.example.v1.GreetBatchResponse(\x01\x12X\n" +
-	"\tGreetChat\x12\".elven.example.v1.GreetChatRequest\x1a#.elven.example.v1.GreetChatResponse(\x010\x01B\xde\x01\n" +
-	"\x14com.elven.example.v1B\fGreeterProtoP\x01ZVgithub.com/elven-works/connect-dual-protocol-example/gen/go/elven/example/v1;examplev1\xa2\x02\x03EEX\xaa\x02\x10Elven.Example.V1\xca\x02\x10Elven\\Example\\V1\xe2\x02\x1cElven\\Example\\V1\\GPBMetadata\xea\x02\x12Elven::Example::V1b\x06proto3"
+	"\tGreetChat\x12\".elven.example.v1.GreetChatRequest\x1a#.elven.example.v1.GreetChatResponse(\x010\x01B\xd8\x01\n" +
+	"\x14com.elven.example.v1B\fGreeterProtoP\x01ZPgithub.com/leozw/connect-dual-protocol-example/gen/go/elven/example/v1;examplev1\xa2\x02\x03EEX\xaa\x02\x10Elven.Example.V1\xca\x02\x10Elven\\Example\\V1\xe2\x02\x1cElven\\Example\\V1\\GPBMetadata\xea\x02\x12Elven::Example::V1b\x06proto3"
 
 var (
 	file_elven_example_v1_greeter_proto_rawDescOnce sync.Once

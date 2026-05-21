@@ -6,7 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	v1 "github.com/elven-works/connect-dual-protocol-example/gen/go/elven/example/v1"
+	v1 "github.com/leozw/connect-dual-protocol-example/gen/go/elven/example/v1"
 )
 
 func TestNewClient_UnknownProtocolFails(t *testing.T) {
