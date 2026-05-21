@@ -121,9 +121,16 @@ func newClient(proto, baseURL, token string) (examplev1connect.GreeterServiceCli
 	switch proto {
 	case "connect":
 		// Connect protocol — Connect's native framing. Works over HTTP/1.1
-		// or HTTP/2; http.DefaultClient negotiates whichever the server speaks.
+		// AND HTTP/2; we pick H2C here so all four RPC kinds (including
+		// bidi GreetChat, which Connect supports over HTTP/2 only) work
+		// uniformly under this subcommand. The `curl` step in `make demo`
+		// proves the HTTP/1.1 path independently.
+		protos := new(http.Protocols)
+		protos.SetHTTP1(true)            // fallback if server only speaks H1
+		protos.SetUnencryptedHTTP2(true) // h2c — required for Connect bidi
+		h2Client := &http.Client{Transport: &http.Transport{Protocols: protos}}
 		return examplev1connect.NewGreeterServiceClient(
-			http.DefaultClient,
+			h2Client,
 			baseURL,
 			connect.WithInterceptors(auth),
 		), nil
